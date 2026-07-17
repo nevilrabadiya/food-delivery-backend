@@ -1,0 +1,93 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  CUSTOMER
+  RESTAURANT_OWNER
+  DRIVER
+}
+
+enum OrderStatus {
+  PENDING
+  PREPARING
+  OUT_FOR_DELIVERY
+  DELIVERED
+}
+
+model User {
+  id           String       @id @default(uuid())
+  email        String       @unique
+  passwordHash String
+  role         Role
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+  restaurants  Restaurant[]
+  orders       Order[]
+}
+
+model Restaurant {
+  id                String     @id @default(uuid())
+  ownerId           String
+  owner             User       @relation(fields: [ownerId], references: [id])
+  name              String
+  address   String
+  isActive          Boolean    @default(true)
+  createdAt         DateTime   @default(now())
+  cloudinaryImageId String
+  locality          String
+  areaName          String
+  costForTwo        String
+  cuisines          String[]
+  avgRating         Float      @default(4.0)
+  veg               Boolean    @default(false)
+  deliveryTime      Int        @default(30)
+  lastMileTravel    Float      @default(3.0)
+  discountHeader    String?
+  discountSubHeader String?
+  menuItems         MenuItem[]
+  orders            Order[]
+}
+
+model MenuItem {
+  id           String      @id @default(uuid())
+  restaurantId String
+  restaurant   Restaurant  @relation(fields: [restaurantId], references: [id])
+  name         String
+  description  String
+  price        Float
+  isAvailable  Boolean     @default(true)
+  category     String      @default("Recommended")
+  imageId      String
+  defaultPrice Float?
+  orderItems   OrderItem[]
+}
+
+model Order {
+  id           String      @id @default(uuid())
+  userId       String
+  user         User        @relation(fields: [userId], references: [id])
+  restaurantId String
+  restaurant   Restaurant  @relation(fields: [restaurantId], references: [id])
+  totalAmount  Float
+  status       OrderStatus @default(PENDING)
+  createdAt    DateTime    @default(now())
+  orderItems   OrderItem[]
+}
+
+model OrderItem {
+  id                  String   @id @default(uuid())
+  orderId             String
+  order               Order    @relation(fields: [orderId], references: [id])
+  menuItemId          String
+  menuItem            MenuItem @relation(fields: [menuItemId], references: [id])
+  quantity            Int
+  priceAtTimeOfOrder  Float
+}
