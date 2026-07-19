@@ -41,7 +41,7 @@ model Restaurant {
   address   String
   isActive          Boolean    @default(true)
   createdAt         DateTime   @default(now())
-  cloudinaryImageId String
+  imagePath         String
   locality          String
   areaName          String
   costForTwo        String
@@ -65,7 +65,7 @@ model MenuItem {
   price        Float
   isAvailable  Boolean     @default(true)
   category     String      @default("Recommended")
-  imageId      String
+  imagePath    String
   defaultPrice Float?
   orderItems   OrderItem[]
 }

@@ -11,8 +11,77 @@ const adapter = new PrismaPg(pool);
 const prisma = new PrismaClient({ adapter });
 const logger = new Logger('Seed');
 
+const R2_OBJECT_KEYS = [
+  'restaurants/burger.jpg',
+  'restaurants/burrito.jpg',
+  'restaurants/curry.jpg',
+  'restaurants/donut.jpg',
+  'restaurants/dumplings.jpg',
+  'restaurants/friedchicken.jpg',
+  'restaurants/hotdog.jpg',
+  'restaurants/icecream.jpg',
+  'restaurants/kebab.jpg',
+  'restaurants/nachos.jpg',
+  'restaurants/pancakes.jpg',
+  'restaurants/pasta.jpg',
+  'restaurants/pizza.jpg',
+  'restaurants/ramen.jpg',
+  'restaurants/salad.jpg',
+  'restaurants/sandwich.jpg',
+  'restaurants/steak.jpg',
+  'restaurants/sushi.jpg',
+  'restaurants/tacos.jpg',
+  'restaurants/waffles.jpg',
+];
+
+const RESTAURANT_NAMES = [
+  'Pizza Paradise',
+  'Burger Hub',
+  'Green Bites',
+  'Spice Kingdom',
+  'Sushi Station',
+  'Taco Fiesta',
+  'Pasta Palace',
+  'Waffle House',
+  'Salad Shack',
+  'Biryani Durbar',
+  'Grill House',
+  'Dessert Delight',
+  'Noodle Express',
+  'Sandwich Corner',
+  'Curry Garden',
+  'Dim Sum Parlor',
+  'Bakery Bliss',
+  'Kebab House',
+  'Cafe Bistro',
+  'Seafood Harbour',
+];
+
+const CUISINES_LIST = [
+  ['Pizza', 'Italian', 'Fast Food'],
+  ['Burgers', 'American'],
+  ['Healthy', 'Salads'],
+  ['Indian', 'Biryani'],
+  ['Japanese', 'Sushi'],
+  ['Mexican', 'Tacos'],
+  ['Italian', 'Pasta'],
+  ['Desserts', 'Waffles'],
+  ['Salads', 'Vegetarian'],
+  ['North Indian', 'Mughlai'],
+  ['Barbecue', 'Grill'],
+  ['Desserts', 'Ice Cream'],
+  ['Chinese', 'Noodles'],
+  ['Sandwiches', 'Fast Food'],
+  ['South Indian', 'Curry'],
+  ['Asian', 'Dim Sum'],
+  ['Bakery', 'Desserts'],
+  ['Middle Eastern', 'Kebabs'],
+  ['Cafe', 'Continental'],
+  ['Seafood', 'Continental'],
+];
+
 async function main() {
-  logger.log('Seeding database...');
+  logger.log('Seeding database with 20 restaurants using Cloudflare R2 bucket paths...');
 
   // Clean database
   await prisma.orderItem.deleteMany({});
@@ -40,124 +109,79 @@ async function main() {
     },
   });
 
-  logger.log(`Created users: Owner(${owner.email}), Customer(${customer.email})`);
+  logger.log(`Created Users: Owner(${owner.email}), Customer(${customer.email})`);
 
-  // Create Restaurants with the user-provided image IDs
-  const r1 = await prisma.restaurant.create({
-    data: {
-      name: 'Pizza Paradise',
-      address: 'MG Road',
-      ownerId: owner.id,
-      cloudinaryImageId: 'Chateau_SpreadOfDishes_temp_mgqmse',
-      locality: 'MG Road',
-      areaName: 'Central District',
-      costForTwo: '₹400 for two',
-      cuisines: ['Pizza', 'Italian', 'Fast Food'],
-      avgRating: 4.3,
-      veg: false,
-      deliveryTime: 30,
-      lastMileTravel: 3.5,
-      discountHeader: '50% OFF',
-      discountSubHeader: 'UPTO ₹100',
-    },
-  });
+  // Create 20 Restaurants
+  for (let i = 0; i < 20; i++) {
+    const name = RESTAURANT_NAMES[i];
+    const cuisines = CUISINES_LIST[i];
+    // Map index 1-to-1 to the 20 Cloudflare R2 image paths
+    const imagePath = R2_OBJECT_KEYS[i];
 
-  const r2 = await prisma.restaurant.create({
-    data: {
-      name: 'Burger Hub',
-      address: 'Central Park',
-      ownerId: owner.id,
-      cloudinaryImageId: 'Restaurant_business_plan_main_eyhw9n',
-      locality: 'Central Park',
-      areaName: 'Downtown',
-      costForTwo: '₹300 for two',
-      cuisines: ['Burgers', 'American'],
-      avgRating: 4.5,
-      veg: false,
-      deliveryTime: 25,
-      lastMileTravel: 2.0,
-      discountHeader: '40% OFF',
-      discountSubHeader: 'UPTO ₹80',
-    },
-  });
+    const restaurant = await prisma.restaurant.create({
+      data: {
+        name,
+        address: `Street ${i + 1}, Food Zone`,
+        ownerId: owner.id,
+        imagePath,
+        locality: `Sector ${5 + i}`,
+        areaName: i % 2 === 0 ? 'Downtown' : 'Central Market',
+        costForTwo: `₹${300 + i * 20} for two`,
+        cuisines,
+        avgRating: parseFloat((4.0 + i * 0.04).toFixed(1)),
+        veg: i % 3 === 0,
+        deliveryTime: 20 + i * 2,
+        lastMileTravel: parseFloat((1.5 + i * 0.2).toFixed(1)),
+        discountHeader: i % 2 === 0 ? '50% OFF' : undefined,
+        discountSubHeader: i % 2 === 0 ? 'UPTO ₹100' : undefined,
+      },
+    });
 
-  const r3 = await prisma.restaurant.create({
-    data: {
-      name: 'Green Bites',
-      address: 'Greenwood Lane',
-      ownerId: owner.id,
-      cloudinaryImageId: 'restaurant_oyzk1b',
-      locality: 'Greenwood Lane',
-      areaName: 'Eco Park',
-      costForTwo: '₹250 for two',
-      cuisines: ['Healthy', 'Salads'],
-      avgRating: 4.1,
-      veg: true,
-      deliveryTime: 35,
-      lastMileTravel: 4.2,
-    },
-  });
+    // Create 3 menu items for each restaurant, using alternate image paths
+    await prisma.menuItem.create({
+      data: {
+        restaurantId: restaurant.id,
+        name: `Special ${cuinesPrefix(cuisines[0])} Dish`,
+        description: `Delightful dish prepared with fresh ingredients at ${name}`,
+        price: 150.0 + i * 10,
+        category: 'Recommended',
+        imagePath: R2_OBJECT_KEYS[(i + 1) % R2_OBJECT_KEYS.length],
+        defaultPrice: 150.0 + i * 10,
+      },
+    });
 
-  const r4 = await prisma.restaurant.create({
-    data: {
-      name: 'Spice Kingdom',
-      address: 'Royal Market',
-      ownerId: owner.id,
-      cloudinaryImageId: 'hero_mobile_crop_chaquo',
-      locality: 'Royal Market',
-      areaName: 'Old Town',
-      costForTwo: '₹500 for two',
-      cuisines: ['Indian', 'Biryani'],
-      avgRating: 4.4,
-      veg: false,
-      deliveryTime: 40,
-      lastMileTravel: 5.0,
-      discountHeader: '₹100 OFF',
-      discountSubHeader: 'ABOVE ₹400',
-    },
-  });
+    await prisma.menuItem.create({
+      data: {
+        restaurantId: restaurant.id,
+        name: `Classic ${cuinesPrefix(cuisines[0])} Item`,
+        description: `Traditional preparation representing the authentic flavors of ${cuisines[0]}`,
+        price: 120.0 + i * 10,
+        category: 'Main Course',
+        imagePath: R2_OBJECT_KEYS[(i + 2) % R2_OBJECT_KEYS.length],
+        defaultPrice: 120.0 + i * 10,
+      },
+    });
 
-  logger.log('Created restaurants');
+    await prisma.menuItem.create({
+      data: {
+        restaurantId: restaurant.id,
+        name: `${name} Special Beverage`,
+        description: 'Chilled refreshing beverage to accompany your meal',
+        price: 60.0,
+        category: 'Beverages',
+        imagePath: R2_OBJECT_KEYS[(i + 3) % R2_OBJECT_KEYS.length],
+        defaultPrice: 60.0,
+      },
+    });
+  }
 
-  // Create Menu Items
-  await prisma.menuItem.create({
-    data: {
-      restaurantId: r1.id,
-      name: 'Margherita Pizza',
-      description: 'Classic delight with 100% real mozzarella cheese',
-      price: 299.00,
-      category: 'Pizza',
-      imageId: 'Chateau_SpreadOfDishes_temp_mgqmse',
-      defaultPrice: 299.00,
-    },
-  });
+  logger.log('Seeded 20 restaurants successfully along with their R2 menu paths!');
+}
 
-  await prisma.menuItem.create({
-    data: {
-      restaurantId: r1.id,
-      name: 'Pepperoni Pizza',
-      description: 'Classic pepperoni and mozzarella cheese',
-      price: 399.00,
-      category: 'Pizza',
-      imageId: 'Chateau_SpreadOfDishes_temp_mgqmse',
-      defaultPrice: 399.00,
-    },
-  });
-
-  await prisma.menuItem.create({
-    data: {
-      restaurantId: r2.id,
-      name: 'Classic Cheeseburger',
-      description: 'Juicy beef patty, melted cheddar, lettuce, tomato, house sauce',
-      price: 180.00,
-      category: 'Burgers',
-      imageId: 'Restaurant_business_plan_main_eyhw9n',
-      defaultPrice: 180.00,
-    },
-  });
-
-  logger.log('Created menu items');
-  logger.log('Seeding completed successfully!');
+function cuinesPrefix(cuisine: string): string {
+  return cuisine.endsWith('s')
+    ? cuisine.substring(0, cuisine.length - 1)
+    : cuisine;
 }
 
 main()

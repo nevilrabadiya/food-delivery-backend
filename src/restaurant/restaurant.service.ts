@@ -1,13 +1,17 @@
 import { Injectable, NotFoundException, Logger } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { R2Service } from '../r2/r2.service';
 
 @Injectable()
 export class RestaurantService {
   private readonly logger = new Logger(RestaurantService.name);
 
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private r2Service: R2Service,
+  ) {}
 
-  // 1. CLEAN: Standard production-ready API response format
+  // 1. CLEAN: Standard production-ready API response format (imageURL used instead of id)
   async getRestaurantsClean() {
     this.logger.log('Fetching active restaurant list (clean format)');
 
@@ -15,18 +19,29 @@ export class RestaurantService {
       where: { isActive: true },
     });
 
+    const restaurants = await Promise.all(
+      dbRestaurants.map(async (restaurant) => {
+        const { imagePath, ...rest } = restaurant;
+        const presignedUrl = await this.r2Service.getPresignedUrl(imagePath);
+        return {
+          ...rest,
+          imageURL: presignedUrl,
+        };
+      }),
+    );
+
     this.logger.log(
-      `Successfully fetched ${dbRestaurants.length} active restaurants`,
+      `Successfully fetched ${restaurants.length} active restaurants`,
     );
 
     return {
       success: true,
       message: 'Restaurants fetched successfully',
-      data: dbRestaurants,
+      data: restaurants,
     };
   }
 
-  // 2. SWIGGY COMPAT: Nested response structure exactly matching the PDF documentation
+  // 2. SWIGGY COMPAT: Nested response structure exactly matching the Swiggy UI (signed URLs generated)
   async getRestaurantsSwiggy() {
     this.logger.log('Fetching active restaurant list (Swiggy format)');
 
@@ -34,35 +49,40 @@ export class RestaurantService {
       where: { isActive: true },
     });
 
-    const restaurants = dbRestaurants.map((r) => {
-      return {
-        info: {
-          id: r.id,
-          name: r.name,
-          cloudinaryImageId: r.cloudinaryImageId,
-          locality: r.locality,
-          areaName: r.areaName,
-          costForTwo: r.costForTwo,
-          cuisines: r.cuisines,
-          avgRating: r.avgRating,
-          avgRatingString: r.avgRating.toString(),
-          totalRatingsString: '10K+ ratings',
-          veg: r.veg,
-          sla: {
-            deliveryTime: r.deliveryTime,
-            lastMileTravel: r.lastMileTravel,
-            slaString: `${r.deliveryTime} mins`,
+    const restaurants = await Promise.all(
+      dbRestaurants.map(async (restaurant) => {
+        const signedUrl = await this.r2Service.getPresignedUrl(
+          restaurant.imagePath,
+        );
+        return {
+          info: {
+            id: restaurant.id,
+            name: restaurant.name,
+            cloudinaryImageId: signedUrl, // frontend expects this property name
+            locality: restaurant.locality,
+            areaName: restaurant.areaName,
+            costForTwo: restaurant.costForTwo,
+            cuisines: restaurant.cuisines,
+            avgRating: restaurant.avgRating,
+            avgRatingString: restaurant.avgRating.toString(),
+            totalRatingsString: '10K+ ratings',
+            veg: restaurant.veg,
+            sla: {
+              deliveryTime: restaurant.deliveryTime,
+              lastMileTravel: restaurant.lastMileTravel,
+              slaString: `${restaurant.deliveryTime} mins`,
+            },
+            aggregatedDiscountInfoV3:
+              restaurant.discountHeader && restaurant.discountSubHeader
+                ? {
+                    header: restaurant.discountHeader,
+                    subHeader: restaurant.discountSubHeader,
+                  }
+                : undefined,
           },
-          aggregatedDiscountInfoV3:
-            r.discountHeader && r.discountSubHeader
-              ? {
-                  header: r.discountHeader,
-                  subHeader: r.discountSubHeader,
-                }
-              : undefined,
-        },
-      };
-    });
+        };
+      }),
+    );
 
     this.logger.log(
       `Successfully fetched ${restaurants.length} active restaurants in Swiggy format`,
@@ -93,9 +113,9 @@ export class RestaurantService {
     };
   }
 
-  // 3. CLEAN: Standard production-ready API response format for menus
+  // 3. CLEAN: Standard production-ready API response format for menus (imageURL used instead of id)
   async getRestaurantMenuClean(id: string) {
-    this.logger.log(`Fetching menu for restaurant (clean format): ${id}`);
+    this.logger.log('Fetching menu for restaurant (clean format): ' + id);
 
     const restaurant = await this.prisma.restaurant.findUnique({
       where: { id },
@@ -113,6 +133,24 @@ export class RestaurantService {
       throw new NotFoundException('Restaurant menu not found');
     }
 
+    const { imagePath, ...restaurantRest } = restaurant;
+    const signedRestaurant = {
+      ...restaurantRest,
+      imageURL: await this.r2Service.getPresignedUrl(imagePath),
+    };
+
+    const signedMenuItems = await Promise.all(
+      restaurant.menuItems.map(async (item) => {
+        const { imagePath: itemImagePath, ...itemRest } = item;
+        const presignedUrl =
+          await this.r2Service.getPresignedUrl(itemImagePath);
+        return {
+          ...itemRest,
+          imageURL: presignedUrl,
+        };
+      }),
+    );
+
     this.logger.log(
       `Successfully fetched clean menu for restaurant: ${restaurant.name}`,
     );
@@ -121,28 +159,15 @@ export class RestaurantService {
       success: true,
       message: 'Restaurant menu fetched successfully',
       data: {
-        restaurant: {
-          id: restaurant.id,
-          name: restaurant.name,
-          address: restaurant.address,
-          cloudinaryImageId: restaurant.cloudinaryImageId,
-          locality: restaurant.locality,
-          areaName: restaurant.areaName,
-          costForTwo: restaurant.costForTwo,
-          cuisines: restaurant.cuisines,
-          avgRating: restaurant.avgRating,
-          veg: restaurant.veg,
-          deliveryTime: restaurant.deliveryTime,
-          lastMileTravel: restaurant.lastMileTravel,
-        },
-        menuItems: restaurant.menuItems,
+        restaurant: signedRestaurant,
+        menuItems: signedMenuItems,
       },
     };
   }
 
-  // 4. SWIGGY COMPAT: Nested menu response matching the PDF documentation
+  // 4. SWIGGY COMPAT: Nested menu response matching the Swiggy UI (signed URLs generated)
   async getRestaurantMenuSwiggy(id: string) {
-    this.logger.log(`Fetching menu for restaurant (Swiggy format): ${id}`);
+    this.logger.log('Fetching menu for restaurant (Swiggy format): ' + id);
 
     const restaurant = await this.prisma.restaurant.findUnique({
       where: { id },
@@ -166,7 +191,9 @@ export class RestaurantService {
           info: {
             id: restaurant.id,
             name: restaurant.name,
-            cloudinaryImageId: restaurant.cloudinaryImageId,
+            cloudinaryImageId: await this.r2Service.getPresignedUrl(
+              restaurant.imagePath,
+            ), // frontend expects this property name
             locality: restaurant.locality,
             areaName: restaurant.areaName,
             costForTwoMessage: restaurant.costForTwo,
@@ -185,27 +212,34 @@ export class RestaurantService {
 
     const categoriesMap = new Map<string, any[]>();
 
-    restaurant.menuItems.forEach((item) => {
-      const categoryName = item.category || 'Recommended';
-      if (!categoriesMap.has(categoryName)) {
-        categoriesMap.set(categoryName, []);
-      }
-      categoriesMap.get(categoryName)?.push({
-        card: {
-          info: {
-            id: item.id,
-            name: item.name,
-            category: categoryName,
-            description: item.description,
-            imageId: item.imageId,
-            price: Math.round(item.price * 100), // in paise!
-            defaultPrice: item.defaultPrice
-              ? Math.round(item.defaultPrice * 100)
-              : Math.round(item.price * 100),
+    await Promise.all(
+      restaurant.menuItems.map(async (item) => {
+        const categoryName = item.category || 'Recommended';
+        if (!categoriesMap.has(categoryName)) {
+          categoriesMap.set(categoryName, []);
+        }
+
+        const signedImageUrl = await this.r2Service.getPresignedUrl(
+          item.imagePath,
+        );
+
+        categoriesMap.get(categoryName)?.push({
+          card: {
+            info: {
+              id: item.id,
+              name: item.name,
+              category: categoryName,
+              description: item.description,
+              imageId: signedImageUrl, // frontend expects this property name
+              price: Math.round(item.price * 100), // in paise!
+              defaultPrice: item.defaultPrice
+                ? Math.round(item.defaultPrice * 100)
+                : Math.round(item.price * 100),
+            },
           },
-        },
-      });
-    });
+        });
+      }),
+    );
 
     const categoryCards = Array.from(categoriesMap.entries()).map(
       ([title, itemCards]) => ({
